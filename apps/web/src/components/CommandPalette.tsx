@@ -103,7 +103,8 @@ import {
   type ReactNode,
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { openSshPickerAtom } from "~/state/desktopSshHosts";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -318,6 +319,12 @@ function openIntentView(
 ): CommandPaletteView | null {
   switch (intent?.kind) {
     case "add-project":
+      if (intent.environmentId !== undefined) {
+        return {
+          addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
+          groups: [{ value: `sources:${intent.environmentId}`, label: "", items: [] }],
+        };
+      }
       return {
         addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: ADD_PROJECT_ENTRY_GROUP, label: "", items: [] }],
@@ -608,8 +615,8 @@ function OpenCommandPaletteDialog(props: {
   }
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
-  const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
-    null,
+  const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(() =>
+    props.openIntent?.kind === "add-project" ? (props.openIntent.environmentId ?? null) : null,
   );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
@@ -1425,11 +1432,27 @@ function OpenCommandPaletteDialog(props: {
     (option) => option.isConnected && newProjectsRootFor(option.environmentId) !== null,
   );
 
+  const setOpenSshPicker = useAtomSet(openSshPickerAtom);
+  const connectSshAction: CommandPaletteActionItem = {
+    kind: "action",
+    value: "action:connect-ssh",
+    searchTerms: ["connect", "ssh", "remote", "host", "environment"],
+    title: gt`Connect via SSH…`,
+    icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      setOpen(false);
+      setOpenSshPicker(true);
+      void navigate({ to: "/settings/connections" });
+    },
+  };
   const addProjectEnvironmentGroups = [
     {
       value: "environments",
       label: gt`Environments`,
-      items: addProjectEnvironmentItems,
+      items:
+        window.desktopBridge === undefined
+          ? addProjectEnvironmentItems
+          : [...addProjectEnvironmentItems, connectSshAction],
     },
   ];
 
@@ -1828,6 +1851,7 @@ function OpenCommandPaletteDialog(props: {
     },
   };
   actionItems.push(addProjectAction);
+  if (window.desktopBridge !== undefined) actionItems.push(connectSshAction);
 
   if (wslAddProjectEnvironmentOption) {
     actionItems.push({

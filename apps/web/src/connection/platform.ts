@@ -259,11 +259,14 @@ export const provisionDesktopSshEnvironment = Effect.fn(
   target: DesktopSshEnvironmentTarget,
   expectedEnvironmentId?: EnvironmentId,
   claimTunnel = false,
+  onPhase?: (phase: ClientCapabilities.SshProvisionPhase) => void,
 ) {
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
+      onPhase?.("preparing");
       const bootstrap = yield* restore(ensureDesktopSshEnvironment(bridge, target, claimTunnel));
       const claim = bootstrap.tunnelClaim;
+      onPhase?.("pairing");
       const provisioned = yield* restore(
         authenticateDesktopSshEnvironment(bridge, bootstrap, expectedEnvironmentId),
       ).pipe(
@@ -456,7 +459,7 @@ const layerCapabilities = Layer.effectContext(
     });
     const ssh = ClientCapabilities.SshEnvironmentGateway.of({
       provision: Effect.fn("web.connectionPlatform.ssh.provision")(
-        function* (target, expectedEnvironmentId) {
+        function* (target, expectedEnvironmentId, onPhase) {
           const bridge = window.desktopBridge;
           if (bridge === undefined) {
             return yield* new ConnectionBlockedError({
@@ -464,7 +467,13 @@ const layerCapabilities = Layer.effectContext(
               detail: m(msg("SSH environments are only available in the desktop app.")),
             });
           }
-          return yield* provisionDesktopSshEnvironment(bridge, target, expectedEnvironmentId, true);
+          return yield* provisionDesktopSshEnvironment(
+            bridge,
+            target,
+            expectedEnvironmentId,
+            true,
+            onPhase,
+          );
         },
       ),
       prepare: Effect.fn("web.connectionPlatform.ssh.prepare")(function* (input) {
