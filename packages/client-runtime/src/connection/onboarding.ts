@@ -69,6 +69,7 @@ export interface PairingConnectionInput {
 }
 
 export interface SshConnectionInput {
+  readonly onPhase?: (phase: ClientCapabilities.SshProvisionPhase | "saving") => void;
   readonly target: DesktopSshEnvironmentTarget;
   readonly label?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
@@ -484,7 +485,11 @@ const provisionSshRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.prepareSshRegistration",
 )(function* (input: SshConnectionInput) {
   const gateway = yield* ClientCapabilities.SshEnvironmentGateway;
-  const provisioned = yield* gateway.provision(input.target, input.expectedEnvironmentId);
+  const provisioned = yield* gateway.provision(
+    input.target,
+    input.expectedEnvironmentId,
+    input.onPhase,
+  );
   const connectionId = `ssh:${provisioned.environmentId}:${sshTargetKey(provisioned.bootstrap.target)}`;
   const label = input.label?.trim() || provisioned.label || provisioned.bootstrap.target.alias;
 
@@ -519,6 +524,7 @@ const registerSshConnection = Effect.fn(
         provisionSshRegistration(input),
       );
       const { environmentId, label } = registration.target;
+      input.onPhase?.("saving");
       // Once the write starts, its outcome must decide whether the tunnel is retained.
       const registered = yield* Effect.gen(function* () {
         if (
