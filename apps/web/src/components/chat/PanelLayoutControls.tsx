@@ -177,10 +177,10 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
   shortcutLabel: string | null;
 }) {
   const gt = useGT();
-  const label = maximized ? gt`Restore panel size` : gt`Maximize panel`;
+  const label = maximized ? gt`Hide right panel` : gt`Maximize panel`;
   const tooltipLabel = shortcutLabel
     ? maximized
-      ? gt`Restore panel size (${{ shortcut: shortcutLabel }})`
+      ? gt`Hide right panel (${{ shortcut: shortcutLabel }})`
       : gt`Maximize panel (${{ shortcut: shortcutLabel }})`
     : label;
   return (

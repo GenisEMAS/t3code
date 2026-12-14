@@ -1160,13 +1160,14 @@ export function PullRequestsPage() {
   const rightPanelMaximized = rightPanelState.isOpen && maximized;
   if (!rightPanelState.isOpen && maximized) setMaximized(false);
   const toggleRightPanelMaximized = () => {
-    if (rightPanelState.isOpen) {
-      setMaximized((value) => !value);
+    if (rightPanelMaximized) {
+      toggleRightPanel();
       return;
     }
-    // A closed panel opens straight into maximized.
-    if (!rightPanelAvailable) return;
-    toggleRightPanel();
+    if (!rightPanelState.isOpen) {
+      if (!rightPanelAvailable) return;
+      toggleRightPanel();
+    }
     setMaximized(true);
   };
   const onGuideShown = () => setMaximized(true);

@@ -292,8 +292,13 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       return;
     }
     if (!canMaximizeRightPanel) return;
-    if (!rightPanelMaximized) requestWorkspaceFocus({ area: "panel" });
-    useRightPanelStore.getState().setMaximized(activeThreadRef, !rightPanelMaximized);
+    if (rightPanelMaximized) {
+      requestWorkspaceContentFocus();
+      closePreviewPanel();
+      return;
+    }
+    requestWorkspaceFocus({ area: "panel" });
+    useRightPanelStore.getState().setMaximized(activeThreadRef, true);
   };
   const toggleRightPanelMaximizedStable = useStableCallback(toggleRightPanelMaximized);
   const moveRightPanelSurfaces = (surfaceIds: readonly string[], targetId: string) => {

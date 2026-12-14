@@ -73,10 +73,13 @@ Unsigned local builds write to `release/`:
 
 ```sh
 vp run dist:desktop:dmg
+vp run dist:desktop:install
 vp run dist:desktop:linux
 vp run dist:desktop:win
 # Linux ARM64: vp run dist:desktop:artifact --platform linux --target AppImage --arch arm64
 ```
+
+`dist:desktop:install` builds the unpacked Mac app and copies it to `/Applications`, so Spotlight and the apps window can launch it. Set `T3CODE_DESKTOP_INSTALL_DIR` to copy it somewhere else.
 
 Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-stage`.
 
