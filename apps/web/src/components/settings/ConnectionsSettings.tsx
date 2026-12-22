@@ -156,6 +156,7 @@ import {
   LocalEnvironmentMcpUrlRow,
   SavedBackendListRow,
 } from "./SavedEnvironmentRows";
+import { openSshPickerAtom } from "~/state/desktopSshHosts";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 import {
   type ConnectDeviceRevokeRequest,
@@ -375,6 +376,7 @@ function ConnectionsSettingsContent({
   const [routeTarget, setRouteTarget] = useState<EnvironmentPresentation | null>(null);
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
   // Set by a read-only linked thread whose machine this client is about to pair with.
+  const [openSshPicker, setOpenSshPicker] = useAtom(openSshPickerAtom);
   const [addPrefill, setAddPrefill] = useAtom(addEnvironmentPrefillAtom);
   const handleAddBackendDialogOpenChange = (open: boolean) => {
     setAddBackendDialogOpen(open);
@@ -383,6 +385,7 @@ function ConnectionsSettingsContent({
     } else {
       setSavedBackendError(null);
       setAddPrefill(null);
+      setOpenSshPicker(false);
     }
   };
   const openAddRoute = (target: EnvironmentPresentation) => {
@@ -1881,11 +1884,26 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               <ServerUpdatesAction targets={savedServerUpdateTargets} variant="ghost-muted" />
             ) : null}
             {/* Actions on several machines at once, such as linking several, go here. */}
+            {window.desktopBridge !== undefined ? (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                onClick={() => {
+                  setRouteTarget(null);
+                  setAddPrefill(null);
+                  setSavedBackendError(null);
+                  setOpenSshPicker(true);
+                }}
+              >
+                <T>Connect via SSH…</T>
+              </Button>
+            ) : null}
             <AddEnvironmentDialog
-              key={addPrefill?.environmentId ?? "any"}
-              open={addBackendDialogOpen || addPrefill !== null}
-              prefill={addPrefill}
-              routeTarget={routeTarget}
+              key={openSshPicker ? "ssh" : (addPrefill?.environmentId ?? "any")}
+              open={openSshPicker || addBackendDialogOpen || addPrefill !== null}
+              startWithSsh={openSshPicker}
+              prefill={openSshPicker ? null : addPrefill}
+              routeTarget={openSshPicker ? null : routeTarget}
               error={savedBackendError}
               savedEnvironments={savedEnvironments}
               onOpenChange={handleAddBackendDialogOpenChange}

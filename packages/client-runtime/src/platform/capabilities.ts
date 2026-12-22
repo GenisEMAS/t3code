@@ -67,6 +67,8 @@ export class PrimaryEnvironmentAuth extends Context.Service<
   }
 >()("@t3tools/client-runtime/platform/capabilities/PrimaryEnvironmentAuth") {}
 
+export type SshProvisionPhase = "preparing" | "pairing";
+
 export class SshEnvironmentGateway extends Context.Service<
   SshEnvironmentGateway,
   {
@@ -77,6 +79,7 @@ export class SshEnvironmentGateway extends Context.Service<
     readonly provision: (
       target: DesktopSshEnvironmentTarget,
       expectedEnvironmentId?: EnvironmentId,
+      onPhase?: (phase: SshProvisionPhase) => void,
     ) => Effect.Effect<ProvisionedSshEnvironment, ConnectionAttemptError>;
     /**
      * Starts or reuses the remote server for a saved connection. Returns

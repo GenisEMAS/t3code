@@ -8,6 +8,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import {
   type DesktopDiscoveredSshHost,
   type DesktopSshEnvironmentTarget,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import {
   RelayConnectionRegistration,
@@ -67,6 +68,7 @@ import {
   parseRemotePairingFields,
   formatDesktopSshConnectionError,
 } from "./ConnectionsSettings.logic";
+import { SshEnvironmentReadiness } from "./SshEnvironmentReadiness";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const SSH_PROTOCOL_NAME = "SSH";
@@ -80,6 +82,7 @@ export function AddEnvironmentDialog({
   open,
   prefill = null,
   routeTarget,
+  startWithSsh = false,
   error,
   savedEnvironments,
   onOpenChange,
@@ -88,6 +91,7 @@ export function AddEnvironmentDialog({
   readonly open: boolean;
   /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
   readonly prefill?: AddEnvironmentPrefill | null;
+  readonly startWithSsh?: boolean;
   readonly routeTarget: EnvironmentPresentation | null;
   readonly error: string | null;
   readonly savedEnvironments: ReadonlyArray<EnvironmentPresentation>;
@@ -105,33 +109,43 @@ export function AddEnvironmentDialog({
     reportFailure: false,
   });
   const relayDiscoveryState = useRelayEnvironmentDiscovery();
-  const savedDesktopSshEnvironmentKeys = (() => {
-    const keys = new Set<string>();
-    for (const environment of savedEnvironments) {
-      const profile = environment.entry.profile;
-      if (
-        environment.entry.target._tag !== "SshConnectionTarget" ||
-        Option.isNone(profile) ||
-        profile.value._tag !== "SshConnectionProfile"
-      ) {
-        continue;
-      }
-      const target = profile.value.target;
-      keys.add(target.alias);
-      keys.add(formatDesktopSshTarget(target));
-    }
-    return keys;
-  })();
-  const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">("remote");
+  const savedSshHosts = savedEnvironments.flatMap((environment) => {
+    const profile = environment.entry.profile;
+    return environment.entry.target._tag === "SshConnectionTarget" &&
+      Option.isSome(profile) &&
+      profile.value._tag === "SshConnectionProfile"
+      ? [{ environment, target: profile.value.target }]
+      : [];
+  });
+  const enableEnvironment = useAtomCommand(environmentCatalog.setEnabled, { reportFailure: false });
+  const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
+  const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">(
+    startWithSsh ? "ssh" : "remote",
+  );
   const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? "");
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
   const [savedBackendSshHost, setSavedBackendSshHost] = useState("");
   const [savedBackendSshUsername, setSavedBackendSshUsername] = useState("");
   const [savedBackendSshPort, setSavedBackendSshPort] = useState("");
   const [sshHostSuggestionsOpen, setSshHostSuggestionsOpen] = useState(false);
+  const sshHostInputRef = useRef<HTMLInputElement>(null);
   const highlightedSshHostRef = useRef<DesktopDiscoveredSshHost | undefined>(undefined);
   const [isAddingSavedBackend, setIsAddingSavedBackend] = useState(false);
   const savedBackendSessionRef = useRef(0);
+  const sshAttempt = useRef<AbortController | null>(null);
+  const [sshPhase, setSshPhase] = useState<"resolving" | "preparing" | "pairing" | "saving" | null>(
+    null,
+  );
+  const [sshEnvironmentId, setSshEnvironmentId] = useState<EnvironmentId | null>(null);
+  const cancelSshAttempt = () => {
+    sshAttempt.current?.abort();
+    sshAttempt.current = null;
+    setSshPhase(null);
+    setIsAddingSavedBackend(false);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases an in-flight connection when Settings unmounts
+  useEffect(() => () => sshAttempt.current?.abort(), []);
+
   const isSshDiscoveryActive = desktopBridge !== undefined && open && savedBackendMode === "ssh";
   const desktopSshHosts = useEnvironmentQuery(
     isSshDiscoveryActive ? desktopSshHostsStateAtom : null,
@@ -145,15 +159,20 @@ export function AddEnvironmentDialog({
     if (isSshDiscoveryActive) refreshDesktopSshHosts();
   }, [isSshDiscoveryActive, refreshDesktopSshHosts]);
   const discoveredSshHosts = desktopSshHosts.data ?? EMPTY_DISCOVERED_SSH_HOSTS;
-  const unsavedDiscoveredSshHosts = discoveredSshHosts.filter((target) => {
-    const address = formatDesktopSshTarget(target);
-    return (
-      !savedDesktopSshEnvironmentKeys.has(target.alias) &&
-      (target.source === "ssh-config" || !savedDesktopSshEnvironmentKeys.has(address))
-    );
-  });
+  const unsavedDiscoveredSshHosts = discoveredSshHosts.filter(
+    (host) =>
+      routeTarget ||
+      prefill ||
+      !savedSshHosts.some(
+        ({ target }) =>
+          host.alias === target.alias &&
+          (host.source === "ssh-config" || (host.port ?? 22) === (target.port ?? 22)),
+      ),
+  );
   const filteredDiscoveredSshHosts = filterDiscoveredSshHosts(
-    unsavedDiscoveredSshHosts,
+    unsavedDiscoveredSshHosts.toSorted((left, right) =>
+      left.source === right.source ? 0 : left.source === "ssh-config" ? -1 : 1,
+    ),
     savedBackendSshHost,
   );
   const isLoadingDiscoveredSshHosts = desktopSshHosts.isPending && desktopSshHosts.data === null;
@@ -164,6 +183,10 @@ export function AddEnvironmentDialog({
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       savedBackendSessionRef.current += 1;
+      if (sshAttempt.current !== null) cancelSshAttempt();
+      setSshPhase(null);
+      setSshEnvironmentId(null);
+      setSshHostSuggestionsOpen(false);
       setSavedBackendMode("remote");
       setSavedBackendHost(prefill?.host ?? "");
       setSavedBackendPairingCode("");
@@ -173,37 +196,89 @@ export function AddEnvironmentDialog({
     }
     onOpenChange(nextOpen);
   };
-  const connectSavedBackendSshTarget = async (target: DesktopSshEnvironmentTarget) => {
-    const session = savedBackendSessionRef.current;
+  const beginSshAttempt = () => {
+    if (sshAttempt.current !== null) return null;
+    const controller = new AbortController();
+    sshAttempt.current = controller;
     setIsAddingSavedBackend(true);
+    setSshHostSuggestionsOpen(false);
     onErrorChange(null);
-    const expected = routeTarget ?? prefill;
-    const result = await connectSshEnvironment({
-      target,
-      label: "",
-      ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
-    });
-    if (result._tag === "Failure") {
-      if (session === savedBackendSessionRef.current && !isAtomCommandInterrupted(result)) {
-        pipe(squashAtomCommandFailure(result), formatDesktopSshConnectionError, onErrorChange);
-      }
-      setIsAddingSavedBackend(false);
-      return;
-    }
-
-    if (session !== savedBackendSessionRef.current) {
-      setIsAddingSavedBackend(false);
-      return;
-    }
-    handleOpenChange(false);
-    toastManager.add({
-      type: "success",
-      title: routeTarget ? gt`Route added` : gt`Environment connected`,
-      description: routeTarget
-        ? gt`${{ environment: routeTarget.label }} can now be reached over SSH ${{ host: target.alias }}.`
-        : gt`${{ host: target.alias }} is ready over an SSH-managed tunnel.`,
-    });
+    return controller;
+  };
+  const finishSshAttempt = (controller: AbortController) => {
+    if (sshAttempt.current !== controller || controller.signal.aborted) return false;
+    sshAttempt.current = null;
     setIsAddingSavedBackend(false);
+    return true;
+  };
+  const connectSavedBackendSshTarget = async (
+    target: DesktopSshEnvironmentTarget,
+    discover?: DesktopDiscoveredSshHost,
+  ) => {
+    const controller = beginSshAttempt();
+    if (controller === null) return;
+    const expected = routeTarget ?? prefill;
+    try {
+      if (discover?.source === "ssh-config" && desktopBridge) {
+        setSshPhase("resolving");
+        const resolved = await desktopBridge.resolveSshHost(discover.alias);
+        if (controller.signal.aborted) return;
+        // Keep OpenSSH in charge of User and Port when an alias supplies them.
+        target = { ...target, hostname: resolved.hostname };
+      }
+      setSshPhase("preparing");
+      const result = await connectSshEnvironment(
+        {
+          target,
+          label: "",
+          onPhase: (phase) => {
+            if (!controller.signal.aborted) setSshPhase(phase);
+          },
+          ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
+        },
+        { signal: controller.signal },
+      );
+      if (!finishSshAttempt(controller)) return;
+      if (result._tag === "Failure") {
+        if (!isAtomCommandInterrupted(result)) {
+          pipe(squashAtomCommandFailure(result), formatDesktopSshConnectionError, onErrorChange);
+        }
+        return;
+      }
+      if (!routeTarget && !prefill) {
+        setSshEnvironmentId(result.value);
+        return;
+      }
+      handleOpenChange(false);
+      toastManager.add({
+        type: "success",
+        title: routeTarget ? gt`Route added` : gt`Environment connected`,
+      });
+    } catch (error) {
+      if (finishSshAttempt(controller)) onErrorChange(formatDesktopSshConnectionError(error));
+    }
+  };
+
+  const openSavedSshEnvironment = async (environment: EnvironmentPresentation) => {
+    const controller = beginSshAttempt();
+    if (controller === null) return;
+    setSavedBackendSshHost(environment.label);
+    try {
+      const result = environment.entry.enabled
+        ? await retryEnvironment(environment.environmentId, { signal: controller.signal })
+        : await enableEnvironment(
+            { environmentId: environment.environmentId, enabled: true },
+            { signal: controller.signal },
+          );
+      if (!finishSshAttempt(controller)) return;
+      if (result._tag === "Failure") {
+        pipe(squashAtomCommandFailure(result), formatDesktopSshConnectionError, onErrorChange);
+        return;
+      }
+      setSshEnvironmentId(environment.environmentId);
+    } catch (error) {
+      if (finishSshAttempt(controller)) onErrorChange(formatDesktopSshConnectionError(error));
+    }
   };
 
   const handleAddSavedBackend = async () => {
@@ -220,7 +295,10 @@ export function AddEnvironmentDialog({
         return;
       }
 
-      await connectSavedBackendSshTarget(target);
+      const alias = discoveredSshHosts.find(
+        (host) => host.source === "ssh-config" && host.alias === target.alias,
+      );
+      await connectSavedBackendSshTarget(target, alias);
       return;
     }
 
@@ -304,31 +382,16 @@ export function AddEnvironmentDialog({
     }
   };
 
-  const handleSelectSshHostSuggestion = async (target: DesktopDiscoveredSshHost) => {
-    if (isAddingSavedBackend || !desktopBridge) return;
-
-    const session = savedBackendSessionRef.current;
-    setIsAddingSavedBackend(true);
-    onErrorChange(null);
-    setSavedBackendSshHost(target.alias);
-    let resolved: DesktopSshEnvironmentTarget;
-    try {
-      resolved = await desktopBridge.resolveSshHost(target.alias);
-    } catch (error) {
-      if (session === savedBackendSessionRef.current) {
-        onErrorChange(formatDesktopSshConnectionError(error));
-      }
-      setIsAddingSavedBackend(false);
-      return;
-    }
-    if (session !== savedBackendSessionRef.current) {
-      setIsAddingSavedBackend(false);
-      return;
-    }
-    if (target.port !== null) resolved = { ...resolved, port: target.port };
-    setSavedBackendSshUsername(resolved.username ?? "");
-    setSavedBackendSshPort(resolved.port === null ? "" : String(resolved.port));
-    await connectSavedBackendSshTarget(resolved);
+  const handleSelectSshHostSuggestion = (host: DesktopDiscoveredSshHost) => {
+    if (sshAttempt.current !== null) return;
+    const port = host.source === "known-hosts" ? host.port : null;
+    setSavedBackendSshHost(host.alias);
+    setSavedBackendSshUsername("");
+    setSavedBackendSshPort(port === null ? "" : String(port));
+    void connectSavedBackendSshTarget(
+      { alias: host.alias, hostname: host.hostname, username: null, port },
+      host,
+    );
   };
 
   const handleSavedBackendSshHostKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -523,16 +586,59 @@ export function AddEnvironmentDialog({
       </Button>
     </div>
   );
+  const matchingSavedSshHosts =
+    routeTarget || prefill
+      ? []
+      : savedSshHosts.filter(({ environment, target }) =>
+          [environment.label, target.alias, target.hostname].some((value) =>
+            value.toLowerCase().includes(savedBackendSshHost.trim().toLowerCase()),
+          ),
+        );
   const renderSshFields = () => (
     <div className="space-y-4">
       <div className="space-y-3">
+        {matchingSavedSshHosts.length > 0 ? (
+          <div className="space-y-1">
+            <p className="text-xs font-medium">
+              <T>Saved SSH environments</T>
+            </p>
+            <div className="max-h-32 space-y-1 overflow-y-auto">
+              {matchingSavedSshHosts.map(({ environment, target }) => (
+                <Button
+                  key={environment.environmentId}
+                  variant="ghost-muted"
+                  size="sm"
+                  className="w-full justify-start"
+                  disabled={isAddingSavedBackend}
+                  onClick={() => void openSavedSshEnvironment(environment)}
+                >
+                  <span className="truncate">{environment.label}</span>
+                  <span className="truncate text-xs text-muted-foreground">{target.alias}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <div className="block">
-          <label
-            htmlFor="saved-backend-ssh-host"
-            className="mb-1.5 block text-xs font-medium text-foreground"
-          >
-            <T>SSH host or alias</T>
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="saved-backend-ssh-host"
+              className="mb-1.5 block text-xs font-medium text-foreground"
+            >
+              <T>SSH host or alias</T>
+            </label>
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={isAddingSavedBackend}
+              onClick={() => {
+                refreshDesktopSshHosts();
+                setSshHostSuggestionsOpen(true);
+              }}
+            >
+              <T>Refresh hosts</T>
+            </Button>
+          </div>
           <Autocomplete
             items={filteredDiscoveredSshHosts}
             itemToStringValue={sshHostSuggestionValue}
@@ -555,10 +661,12 @@ export function AddEnvironmentDialog({
             }}
           >
             <AutocompleteInput
+              ref={sshHostInputRef}
               id="saved-backend-ssh-host"
               onKeyDown={handleSavedBackendSshHostKeyDown}
               placeholder={gt`Search hosts or type devbox`}
               disabled={isAddingSavedBackend}
+              showTrigger
               spellCheck={false}
             />
             {hasSshHostSuggestionContent ? (
@@ -638,6 +746,24 @@ export function AddEnvironmentDialog({
             />
           </label>
         </div>
+        {isAddingSavedBackend && sshPhase !== null ? (
+          <div className="flex items-center justify-between gap-2">
+            <p role="status" className="text-sm text-muted-foreground">
+              {sshPhase === "resolving"
+                ? gt`Reading SSH settings…`
+                : sshPhase === "preparing"
+                  ? gt`Connecting over SSH and preparing T3 Code…`
+                  : sshPhase === "pairing"
+                    ? gt`Pairing with the remote environment…`
+                    : gt`Saving the connection…`}
+            </p>
+            {sshPhase !== "saving" ? (
+              <Button variant="outline" size="sm" onClick={cancelSshAttempt}>
+                <T>Cancel</T>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {error || discoveredSshHostsError ? (
           <Alert variant="error">
             <AlertDescription>{error ?? discoveredSshHostsError}</AlertDescription>
@@ -650,7 +776,13 @@ export function AddEnvironmentDialog({
           onClick={() => void handleAddSavedBackend()}
         >
           <PlusIcon className="size-3.5" />
-          {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
+          {isAddingSavedBackend
+            ? gt`Adding…`
+            : error
+              ? gt`Retry`
+              : routeTarget
+                ? gt`Add route`
+                : gt`Add environment`}
         </Button>
       </div>
     </div>
@@ -677,45 +809,62 @@ export function AddEnvironmentDialog({
           </>
         }
       />
-      <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
+      <DialogPopup
+        className={cn("max-h-[80dvh]", startWithSsh ? "sm:max-w-lg" : "sm:max-w-3xl")}
+        {...(startWithSsh ? { initialFocus: sshHostInputRef } : {})}
+      >
         <DialogHeader>
           <DialogTitle>
             {routeTarget
               ? gt`Add a route to ${{ environment: routeTarget.label }}`
               : prefill
                 ? gt`Connect to ${{ environment: prefill.label }}`
-                : gt`Add Environment`}
+                : startWithSsh
+                  ? gt`Connect via SSH…`
+                  : gt`Add Environment`}
           </DialogTitle>
           <DialogDescription>
             {routeTarget
               ? gt`Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.`
               : prefill
                 ? gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
-                : gt`Pair another environment to this client.`}
+                : startWithSsh
+                  ? gt`Choose a host from your SSH configuration or enter an address.`
+                  : gt`Pair another environment to this client.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              {renderConnectionModeCard({
-                mode: "remote",
-                title: gt`Remote link`,
-                description: gt`Enter a backend host and pairing code.`,
-                icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
-              })}
-              {desktopBridge
-                ? renderConnectionModeCard({
-                    mode: "ssh",
-                    title: SSH_PROTOCOL_NAME,
-                    description: gt`Use local SSH config, agent, and tunnels for the backend.`,
-                    icon: <TerminalIcon aria-hidden className="size-4" />,
-                  })
-                : null}
+          {sshEnvironmentId !== null ? (
+            <SshEnvironmentReadiness
+              environmentId={sshEnvironmentId}
+              fallbackLabel={savedBackendSshHost}
+              onClose={() => handleOpenChange(false)}
+            />
+          ) : startWithSsh ? (
+            renderSshFields()
+          ) : (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {renderConnectionModeCard({
+                  mode: "remote",
+                  title: gt`Remote link`,
+                  description: gt`Enter a backend host and pairing code.`,
+                  icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
+                })}
+                {desktopBridge
+                  ? renderConnectionModeCard({
+                      mode: "ssh",
+                      title: SSH_PROTOCOL_NAME,
+                      description: gt`Use local SSH config, agent, and tunnels for the backend.`,
+                      icon: <TerminalIcon aria-hidden className="size-4" />,
+                    })
+                  : null}
+              </div>
+              <AnimatedHeight>
+                {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
+              </AnimatedHeight>
             </div>
-            <AnimatedHeight>
-              {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
-            </AnimatedHeight>
-          </div>
+          )}
         </DialogPanel>
       </DialogPopup>
     </Dialog>

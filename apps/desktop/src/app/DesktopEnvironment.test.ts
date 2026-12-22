@@ -4,6 +4,9 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import serverPackageJson from "../../../server/package.json" with { type: "json" };
+
+import { resolveDesktopSshCliRunner } from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
 
@@ -38,6 +41,23 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("pins SSH bootstrap to the T3 release version when running unpackaged Electron", () =>
+    Effect.gen(function* () {
+      const development = yield* makeEnvironment({ appVersion: "44.10.1" });
+      const packaged = yield* makeEnvironment({
+        isPackaged: true,
+        appVersion: "0.1.15-nightly.20261207.5864",
+      });
+
+      assert.deepEqual(resolveDesktopSshCliRunner(development, {}), {
+        archiveVersion: serverPackageJson.version,
+      });
+      assert.deepEqual(resolveDesktopSshCliRunner(packaged, {}), {
+        archiveVersion: packaged.appVersion,
+      });
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

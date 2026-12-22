@@ -6,6 +6,8 @@ import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
 
+export const openSshPickerAtom = Atom.make(false).pipe(Atom.keepAlive);
+
 type DesktopSshDiscoveryBridge = Pick<DesktopBridge, "discoverSshHosts">;
 
 export function filterDiscoveredSshHosts(
