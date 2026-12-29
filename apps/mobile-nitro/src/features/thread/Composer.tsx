@@ -204,6 +204,7 @@ import {
 } from "./composerLocalCommands.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
+import { ComposerContextGlance } from "./ComposerContextGlance.tsx";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
@@ -1865,6 +1866,7 @@ export const Composer = memo(function Composer(props: {
   const trailingControls = (
     <>
       {compactControl}
+      <ComposerContextGlance threadRef={props.threadRef} />
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
       <ModelChip threadRef={props.threadRef} compact={!expanded} summary={summary} />
       {expanded ? <View layout={{ flex: 1 }} /> : null}

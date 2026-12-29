@@ -84,6 +84,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
@@ -633,6 +634,8 @@ export interface ChatComposerProps {
     | undefined;
 
   onCompactContext: () => void;
+  contextWindow?: ContextWindowSnapshot | null;
+  onOpenContextDetails?: () => void;
   onSend: (
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
@@ -827,6 +830,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onPageScrollKeyUp,
     onPageScrollRelease,
     onCompactContext,
+    contextWindow = null,
+    onOpenContextDetails,
     onSend,
     onSteerNextQueuedMessage,
     threadOwesWork,
@@ -3569,6 +3574,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         modelPickerOpen={modelPickerOpen}
         modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
         getModelDisabledReason={getModelDisabledReason}
+        contextWindow={contextWindow}
+        onOpenContextDetails={onOpenContextDetails ?? (() => {})}
       />
     </RuntimeModeLimitsTargetContext>
   );

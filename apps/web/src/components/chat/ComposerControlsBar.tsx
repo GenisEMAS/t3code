@@ -1,3 +1,4 @@
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { useLayoutEffect } from "react";
 import { type StoreApi, useStore } from "zustand";
 import type { ChatComposerProps } from "./ChatComposer";
@@ -7,6 +8,7 @@ import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { ComposerContextGlance } from "./ComposerContextGlance";
 import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
@@ -86,6 +88,8 @@ export function ComposerControlsBar(props: {
   modelPickerOpen: StoreApi<boolean>;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
+  contextWindow: ContextWindowSnapshot | null;
+  onOpenContextDetails: () => void;
 }) {
   const {
     environmentId,
@@ -271,6 +275,13 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {props.contextWindow ? (
+        <ComposerContextGlance
+          usage={props.contextWindow}
+          size={controlSize}
+          onOpen={props.onOpenContextDetails}
+        />
+      ) : null}
 
       <>
         {restingBlockDefs.map((def, index) => {
