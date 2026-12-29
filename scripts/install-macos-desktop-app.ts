@@ -10,8 +10,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -170,28 +172,29 @@ const installMacDesktopApp = Effect.fn("installMacDesktopApp")(function* (input:
   const installDir = input.installDir ?? "/Applications";
   const arch = yield* HostProcess.Architecture;
 
-  const appPath = input.appPath
-    ? path.resolve(input.appPath)
-    : yield* Effect.gen(function* () {
-        if (!(yield* fs.exists(outputDir))) {
-          return yield* new MacDesktopAppInstallError({
-            step: "finding the app",
-            detail: `${outputDir} does not exist. Build it with \`vp run dist:desktop:install\`.`,
-            cause: new Error("missing output directory"),
-          });
-        }
-        const apps = yield* findAppBundles(outputDir);
-        const chosen = chooseMacAppBundle(apps, arch, path.basename, path.dirname);
-        if (!chosen) {
-          const listed = apps.length === 0 ? "(none)" : apps.join("\n");
-          return yield* new MacDesktopAppInstallError({
-            step: "finding the app",
-            detail: `No single ${arch} app bundle under ${outputDir}.\n${listed}\nPass --app to choose one.`,
-            cause: new Error("app bundle not found"),
-          });
-        }
-        return chosen;
+  let appPath: string;
+  if (input.appPath) {
+    appPath = path.resolve(input.appPath);
+  } else {
+    if (!(yield* fs.exists(outputDir))) {
+      return yield* new MacDesktopAppInstallError({
+        step: "finding the app",
+        detail: `${outputDir} does not exist. Build it with \`vp run dist:desktop:install\`.`,
+        cause: new Error("missing output directory"),
       });
+    }
+    const apps = yield* findAppBundles(outputDir);
+    const chosen = chooseMacAppBundle(apps, arch, path.basename, path.dirname);
+    if (!chosen) {
+      const listed = apps.length === 0 ? "(none)" : apps.join("\n");
+      return yield* new MacDesktopAppInstallError({
+        step: "finding the app",
+        detail: `No single ${arch} app bundle under ${outputDir}.\n${listed}\nPass --app to choose one.`,
+        cause: new Error("app bundle not found"),
+      });
+    }
+    appPath = chosen;
+  }
 
   const infoPlist = path.join(appPath, "Contents", "Info.plist");
   if (!(yield* fs.exists(infoPlist))) {

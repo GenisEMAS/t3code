@@ -225,7 +225,7 @@ import { toastManager } from "../ui/toast";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
-import { ThreadDetailsContext } from "./ThreadDetailsUsage";
+import { ThreadDetailsContext } from "./ThreadDetailsContext";
 
 const threadRef: ScopedThreadRef = {
   environmentId: EnvironmentId.make("environment"),
@@ -559,6 +559,7 @@ it("lists a linked issue when the project root is not a repository", async () =>
 it("gives screen readers the context row's details in its name, on an element with a role", async () => {
   await using _screen = await render(
     <ThreadDetailsContext
+      compact
       usage={{
         usedTokens: 91_325,
         maxTokens: 1_000_000,

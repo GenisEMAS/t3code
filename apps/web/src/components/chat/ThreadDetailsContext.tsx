@@ -69,9 +69,9 @@ export function ThreadDetailsContext({
     maxTokens !== null
       ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)}`
       : usedTokens;
-  const { inputTokens = null, cachedInputTokens = null, outputTokens = null } = usage;
 
   if (compact) {
+    const { inputTokens = null, cachedInputTokens = null, outputTokens = null } = usage;
     // NVDA splits browse mode lines at 100 characters, so the spoken details stay shorter than the tooltip.
     const description = [
       maxTokens !== null
