@@ -3780,6 +3780,9 @@ export default function ChatView(props: ChatViewProps) {
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
   const onComposerResumeStable = useStableCallback(onResume);
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
+  const openThreadDetailsFromContextStable = useStableCallback(() => {
+    if (!threadPanelOpen) toggleThreadPanelStable();
+  });
   // Rebuilt on every item update but only read from key handlers, so the composer can skip those.
   const readPromptHistoryStable = useStableCallback(readPromptHistory);
   // Read from the projection the footer renders, so the scroll below sees the new message.
@@ -4661,6 +4664,10 @@ export default function ChatView(props: ChatViewProps) {
                                 projectName={activeProject?.title}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}
+                                contextWindow={
+                                  contextWindowIsSelectedProviders ? activeContextWindow : null
+                                }
+                                onOpenContextDetails={openThreadDetailsFromContextStable}
                                 resolvedTheme={resolvedTheme}
                                 settings={settings}
                                 keybindings={keybindings}
@@ -4917,6 +4924,8 @@ export default function ChatView(props: ChatViewProps) {
                     contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
                   }}
                   taskList={detailsTaskList}
+                  onCompactContext={onComposerCompactContextStable}
+                  compactDisabled={compactDisabled || !manualCompactionProviderAvailable}
                 />
 
                 <PullRequestThreadDialogHost

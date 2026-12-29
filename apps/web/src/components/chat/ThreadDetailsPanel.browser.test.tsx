@@ -225,7 +225,7 @@ import { toastManager } from "../ui/toast";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
-import { ThreadDetailsContext } from "./ThreadDetailsUsage";
+import { ThreadDetailsContext } from "./ThreadDetailsContext";
 
 const threadRef: ScopedThreadRef = {
   environmentId: EnvironmentId.make("environment"),
@@ -559,6 +559,7 @@ it("lists a linked issue when the project root is not a repository", async () =>
 it("gives screen readers the context row's details in its name, on an element with a role", async () => {
   await using _screen = await render(
     <ThreadDetailsContext
+      compact
       usage={{
         usedTokens: 91_325,
         maxTokens: 1_000_000,
@@ -578,4 +579,35 @@ it("gives screen readers the context row's details in its name, on an element wi
   // NVDA browse mode ignores the name of an element without a role.
   await expect.element(row).toHaveAttribute("role");
   await expect.element(row).toHaveAccessibleName(/cached.*output.*compact/i);
+});
+
+it("leads the full context card with remaining room and offers compact when usage is high", async () => {
+  const onCompact = vi.fn();
+  await using _screen = await render(
+    <ThreadDetailsContext
+      compact={false}
+      onCompact={onCompact}
+      usage={{
+        usedTokens: 850_000,
+        maxTokens: 1_000_000,
+        usedPercentage: 85,
+        remainingTokens: 150_000,
+        remainingPercentage: 15,
+        inputTokens: 121_314,
+        cachedInputTokens: 120_704,
+        outputTokens: 65,
+        reasoningOutputTokens: 11,
+        autoCompactThreshold: 900_000,
+        updatedAt: "2026-12-24T00:00:00.000Z",
+      }}
+    />,
+  );
+
+  await expect.element(page.getByText("150k left")).toBeVisible();
+  await expect.element(page.getByText("Last turn")).toBeVisible();
+  await expect.element(page.getByText("121,314")).toBeVisible();
+  await expect.element(page.getByText("of which cached")).toBeVisible();
+  await expect.element(page.getByText("120,704").first()).toBeVisible();
+  await page.getByRole("button", { name: "Compact" }).click();
+  expect(onCompact).toHaveBeenCalledOnce();
 });

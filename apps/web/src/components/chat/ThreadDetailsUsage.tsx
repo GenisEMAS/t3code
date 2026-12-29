@@ -8,6 +8,12 @@ import type {
 } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
+  contextWindowHasFillBreakdown,
+  type ContextWindowFillSegment,
+  type ContextWindowSnapshot,
+} from "@t3tools/client-runtime/state/context-window";
+import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
+import {
   type LimitPace,
   type LimitPoolMember,
   type LimitPoolWindow,
@@ -29,20 +35,16 @@ import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
-import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
-import { useFormattingLocale } from "../../i18n/I18nProvider";
-import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { providerClients } from "../settings/providerDriverMeta";
+import { contextFillSegmentClass } from "./ContextFillBar";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
-import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
@@ -345,103 +347,6 @@ function UsageAccessRow({
   );
 }
 
-/** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */
-export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowSnapshot }) {
-  const maxTokens = usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
-  const used =
-    maxTokens !== null && usage.usedPercentage !== null
-      ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
-      : null;
-  const threshold = usage.autoCompactThreshold ?? null;
-  const { inputTokens = null, cachedInputTokens = null, outputTokens = null } = usage;
-  const tick =
-    maxTokens !== null && threshold !== null && threshold > 0 && threshold < maxTokens
-      ? (threshold / maxTokens) * 100
-      : null;
-  const gt = useGT();
-  const m = useMessages();
-  const locale = useFormattingLocale();
-  const usedTokens = formatContextWindowTokens(usage.usedTokens, locale);
-  // NVDA splits browse mode lines at 100 characters, so the spoken details stay shorter than the tooltip.
-  const description = [
-    maxTokens !== null
-      ? gt`${{ used: usedTokens }} of ${{ max: formatContextWindowTokens(maxTokens, locale) }} tokens`
-      : null,
-    inputTokens !== null
-      ? gt`Input: ${{ tokens: formatContextWindowTokens(inputTokens, locale) }}`
-      : null,
-    inputTokens !== null && cachedInputTokens !== null && cachedInputTokens > 0
-      ? gt({
-          context: "input tokens read from the cache",
-        })`Cached: ${{ tokens: formatContextWindowTokens(cachedInputTokens, locale) }}`
-      : null,
-    outputTokens !== null
-      ? gt`Output: ${{ tokens: formatContextWindowTokens(outputTokens, locale) }}`
-      : null,
-    threshold !== null && threshold > 0
-      ? gt({
-          context: "token count at which the context is compacted automatically",
-        })`Compacts at ${{ tokens: formatContextWindowTokens(threshold, locale) }}`
-      : null,
-  ].filter((detail) => detail !== null);
-  return (
-    <ThreadDetailsSection
-      headingId="thread-details-context-heading"
-      title={gt`Context window`}
-      showHeading={false}
-      data-thread-details-compact-rows
-    >
-      <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        <UsageRow
-          label={gt({ context: "context window row label" })`Context`}
-          fill={used}
-          tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
-          tick={tick}
-          muted
-          value={
-            maxTokens !== null
-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, locale)}`
-              : usedTokens
-          }
-          ariaValue={used !== null ? gt`${{ used }}% used` : gt`${{ usedTokens }} tokens used`}
-          description={description}
-          tooltip={
-            <>
-              <span className="text-foreground">
-                {used !== null
-                  ? gt`Context: ${{ used }}% used`
-                  : gt`Context: ${{ usedTokens }} tokens used`}
-              </span>
-              {maxTokens !== null ? (
-                <span className="text-muted-foreground">
-                  {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
-                </span>
-              ) : null}
-              {inputTokens !== null ? (
-                <span className="text-muted-foreground">
-                  {cachedInputTokens !== null && cachedInputTokens > 0
-                    ? gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}, ${{ cached: cachedInputTokens.toLocaleString(locale) }} cached`
-                    : gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}`}
-                </span>
-              ) : null}
-              {outputTokens !== null ? (
-                <span className="text-muted-foreground">
-                  {gt`Output: ${{ tokens: outputTokens.toLocaleString(locale) }}`}
-                </span>
-              ) : null}
-              {threshold !== null && threshold > 0 ? (
-                <span className="text-muted-foreground">
-                  {formatContextWindowCompactionMessage(threshold, m, locale)}
-                </span>
-              ) : null}
-            </>
-          }
-        />
-      </div>
-    </ThreadDetailsSection>
-  );
-}
-
 function limitReading(
   window: ServerProviderUsageWindow | LimitPoolWindow,
   now: number,
@@ -611,12 +516,47 @@ function LimitRow({
   );
 }
 
+function StackedUsageFill({
+  fill,
+  segments,
+  tone,
+  muted,
+}: {
+  readonly fill: number;
+  readonly segments: ReadonlyArray<ContextWindowFillSegment>;
+  readonly tone: UsageTone;
+  readonly muted: boolean;
+}) {
+  const stackedFill = segments.reduce((sum, segment) => sum + segment.percent, 0);
+  return (
+    <span
+      className="absolute inset-y-0 left-0 flex overflow-hidden rounded-full"
+      style={{ width: `max(${fill}%, 6px)` }}
+    >
+      {segments.map((segment) => (
+        <span
+          key={segment.id}
+          data-context-fill-segment={segment.id}
+          className={cn(
+            "h-full forced-colors:bg-[Highlight]",
+            contextFillSegmentClass(segment.id, tone, muted),
+          )}
+          style={{
+            width: `${stackedFill > 0 ? (segment.percent / stackedFill) * 100 : 0}%`,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
+
 /** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
 export function UsageRow({
   label,
   fill,
   tone,
   tick = null,
+  segments,
   value,
   ariaValue = value,
   description = [],
@@ -630,6 +570,8 @@ export function UsageRow({
   readonly tone: UsageTone;
   /** A marker on the bar, from 0 to 100. */
   readonly tick?: number | null;
+  /** Optional stacked pieces of the fill. */
+  readonly segments?: ReadonlyArray<ContextWindowFillSegment>;
   readonly value: string;
   readonly ariaValue?: string;
   /** Tooltip details a screen reader reads after the value, as part of the row's name. */
@@ -667,20 +609,24 @@ export function UsageRow({
         {fill !== null ? (
           <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
             {fill > 0 ? (
-              <span
-                className={cn(
-                  "absolute inset-y-0 left-0 rounded-full",
-                  "forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : muted
-                        ? "bg-muted-foreground"
-                        : "bg-foreground/80",
-                )}
-                style={{ width: `max(${fill}%, 6px)` }}
-              />
+              segments !== undefined && contextWindowHasFillBreakdown(segments) ? (
+                <StackedUsageFill fill={fill} segments={segments} tone={tone} muted={muted} />
+              ) : (
+                <span
+                  className={cn(
+                    "absolute inset-y-0 left-0 rounded-full",
+                    "forced-colors:bg-[Highlight]",
+                    tone === "error"
+                      ? "bg-error"
+                      : tone === "warning"
+                        ? "bg-warning"
+                        : muted
+                          ? "bg-muted-foreground"
+                          : "bg-foreground/80",
+                  )}
+                  style={{ width: `max(${fill}%, 6px)` }}
+                />
+              )
             ) : null}
             {tick !== null ? (
               <span
