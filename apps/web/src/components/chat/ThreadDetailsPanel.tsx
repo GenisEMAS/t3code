@@ -21,7 +21,7 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
-import { ThreadDetailsContext } from "./ThreadDetailsContext";
+import { ThreadDetailsContext, ThreadDetailsContextWaiting } from "./ThreadDetailsContext";
 import { ThreadDetailsUsage, type ThreadDetailsUsageInput } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
@@ -97,6 +97,8 @@ interface ThreadDetailsPanelProps extends Pick<
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   usage: ThreadDetailsUsageInput;
   taskList: TaskListPlan | null;
+  onCompactContext?: () => void;
+  compactDisabled?: boolean;
 }
 
 const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId) =>
@@ -347,13 +349,18 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               cwd={props.gitCwd}
             />
           ) : null,
-          context:
-            visible.context && props.usage.contextWindow ? (
+          context: visible.context ? (
+            props.usage.contextWindow ? (
               <ThreadDetailsContext
                 usage={props.usage.contextWindow}
                 compact={density !== "full"}
+                {...(props.onCompactContext ? { onCompact: props.onCompactContext } : {})}
+                compactDisabled={props.compactDisabled === true}
               />
-            ) : null,
+            ) : (
+              <ThreadDetailsContextWaiting />
+            )
+          ) : null,
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,

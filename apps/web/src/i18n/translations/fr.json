@@ -13269,13 +13269,19 @@
   "e093287cf174e3bb": "Pas d'autorisation de le modifier",
   "2b2a670d42a82cb0": "Désactivé",
   "baf3592de54bc33f": "Input",
-  "ed93d6dcbfa6c93e": "Cached",
+  "069188c5c954a2cb": "of which cached",
   "ae1058837317e7b1": "Output",
-  "fadaf9a1b9103b3c": "Reasoning",
+  "9a9bee86fbb8b860": "of which reasoning",
   "197b9350825945cc": [["count"], " tool calls"],
   "e1e1855d69212bbc": [["used"], "%"],
+  "972334b269bdd611": "Compact",
   "7216845e914058ae": [["remaining"], " left"],
+  "1eb3ac089ed4257e": ["Open context details. ", ["label"]],
   "0e653671078508c5": [["usedTokens"], " used"],
   "69e600c5e145bdad": "Last turn",
-  "82a3d25da244aa78": "Processed"
+  "82a3d25da244aa78": "Processed",
+  "e5798ac2c7589a53": "No usage reported yet.",
+  "683d87ec676cffc1": "Cached",
+  "6c6c759c6e543d62": "Uncached",
+  "54031c68f8d604db": "Other"
 }

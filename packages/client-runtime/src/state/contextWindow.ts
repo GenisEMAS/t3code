@@ -40,6 +40,171 @@ export type ContextWindowSnapshot = NullableContextWindowUsage & {
   readonly updatedAt: string;
 };
 
+/** Usage at or above this share of the window is when remaining room is getting tight. */
+const CONTEXT_WINDOW_HIGH_USAGE_PERCENT = 80;
+const CONTEXT_WINDOW_CRITICAL_USAGE_PERCENT = 90;
+
+export type ContextWindowTone = "default" | "warning" | "error";
+
+export type ContextWindowTurnBreakdown = {
+  readonly inputTokens: number | null;
+  readonly cachedInputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly reasoningOutputTokens: number | null;
+  readonly hasBreakdown: boolean;
+};
+
+export function contextWindowTone(usedPercentage: number | null): ContextWindowTone {
+  if (usedPercentage === null) return "default";
+  if (usedPercentage >= CONTEXT_WINDOW_CRITICAL_USAGE_PERCENT) return "error";
+  if (usedPercentage >= CONTEXT_WINDOW_HIGH_USAGE_PERCENT) return "warning";
+  return "default";
+}
+
+export function shouldOfferContextCompact(usedPercentage: number | null): boolean {
+  return usedPercentage !== null && usedPercentage >= CONTEXT_WINDOW_HIGH_USAGE_PERCENT;
+}
+
+function firstReported(...values: ReadonlyArray<number | null | undefined>): number | null {
+  for (const value of values) {
+    if (value !== null && value !== undefined) return value;
+  }
+  return null;
+}
+
+/** Last completed turn when the snapshot has last* fields; otherwise the live turn's own counts. */
+export function contextWindowTurnBreakdown(
+  usage: Pick<
+    ContextWindowSnapshot,
+    | "lastInputTokens"
+    | "lastCachedInputTokens"
+    | "lastOutputTokens"
+    | "lastReasoningOutputTokens"
+    | "inputTokens"
+    | "cachedInputTokens"
+    | "outputTokens"
+    | "reasoningOutputTokens"
+  >,
+): ContextWindowTurnBreakdown {
+  const inputTokens = firstReported(usage.lastInputTokens, usage.inputTokens);
+  const cachedInputTokens = firstReported(usage.lastCachedInputTokens, usage.cachedInputTokens);
+  const outputTokens = firstReported(usage.lastOutputTokens, usage.outputTokens);
+  const reasoningOutputTokens = firstReported(
+    usage.lastReasoningOutputTokens,
+    usage.reasoningOutputTokens,
+  );
+  return {
+    inputTokens,
+    cachedInputTokens,
+    outputTokens,
+    reasoningOutputTokens,
+    hasBreakdown:
+      inputTokens !== null ||
+      cachedInputTokens !== null ||
+      outputTokens !== null ||
+      reasoningOutputTokens !== null,
+  };
+}
+
+export function contextWindowCompactionTickPercent(
+  usage: Pick<ContextWindowSnapshot, "autoCompactThreshold" | "maxTokens">,
+): number | null {
+  const threshold = usage.autoCompactThreshold;
+  const maxTokens = usage.maxTokens;
+  if (threshold == null || maxTokens == null || threshold <= 0 || threshold >= maxTokens) {
+    return null;
+  }
+  return (threshold / maxTokens) * 100;
+}
+
+export function contextWindowRemainingTokens(
+  usage: Pick<ContextWindowSnapshot, "remainingTokens" | "maxTokens" | "usedTokens">,
+): number | null {
+  if (usage.remainingTokens != null) return usage.remainingTokens;
+  if (usage.maxTokens != null && usage.maxTokens > 0) {
+    return Math.max(0, usage.maxTokens - usage.usedTokens);
+  }
+  return null;
+}
+
+export type ContextWindowFillSegmentId =
+  | "uncachedInput"
+  | "cachedInput"
+  | "input"
+  | "output"
+  | "other";
+
+export type ContextWindowFillSegment = {
+  readonly id: ContextWindowFillSegmentId;
+  readonly tokens: number;
+  /** Share of the window, 0-100. Without a max, share of the used fill. */
+  readonly percent: number;
+};
+
+type ContextWindowFillUsage = Pick<
+  ContextWindowSnapshot,
+  | "usedTokens"
+  | "maxTokens"
+  | "lastInputTokens"
+  | "lastCachedInputTokens"
+  | "lastOutputTokens"
+  | "lastReasoningOutputTokens"
+  | "inputTokens"
+  | "cachedInputTokens"
+  | "outputTokens"
+  | "reasoningOutputTokens"
+>;
+
+/** Stacked pieces of the used fill: uncached input, cached input, output, then any leftover used tokens. */
+export function contextWindowFillSegments(
+  usage: ContextWindowFillUsage,
+): ReadonlyArray<ContextWindowFillSegment> {
+  const used = Math.max(0, usage.usedTokens);
+  if (used <= 0) return [];
+  const maxTokens = usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
+  const turn = contextWindowTurnBreakdown(usage);
+  const parts: Array<{ id: ContextWindowFillSegmentId; tokens: number }> = [];
+  if (turn.inputTokens != null) {
+    const cached =
+      turn.cachedInputTokens != null && turn.cachedInputTokens > 0
+        ? Math.min(turn.cachedInputTokens, turn.inputTokens)
+        : 0;
+    const uncached = Math.max(0, turn.inputTokens - cached);
+    if (uncached > 0) parts.push({ id: cached > 0 ? "uncachedInput" : "input", tokens: uncached });
+    if (cached > 0) parts.push({ id: "cachedInput", tokens: cached });
+  } else if (turn.cachedInputTokens != null && turn.cachedInputTokens > 0) {
+    parts.push({ id: "cachedInput", tokens: turn.cachedInputTokens });
+  }
+  if (turn.outputTokens != null && turn.outputTokens > 0) {
+    parts.push({ id: "output", tokens: turn.outputTokens });
+  }
+  const explained = parts.reduce((sum, part) => sum + part.tokens, 0);
+  if (explained === 0) {
+    return [
+      {
+        id: "other",
+        tokens: used,
+        percent: maxTokens !== null ? Math.min(100, (used / maxTokens) * 100) : 100,
+      },
+    ];
+  }
+  if (used > explained) parts.push({ id: "other", tokens: used - explained });
+  const total = parts.reduce((sum, part) => sum + part.tokens, 0);
+  const scale = total > used ? used / total : 1;
+  const denom = maxTokens ?? used;
+  return parts.map((part) => ({
+    id: part.id,
+    tokens: part.tokens,
+    percent: Math.min(100, ((part.tokens * scale) / denom) * 100),
+  }));
+}
+
+export function contextWindowHasFillBreakdown(
+  segments: ReadonlyArray<ContextWindowFillSegment>,
+): boolean {
+  return segments.some((segment) => segment.id !== "other");
+}
+
 /** Provider turns outside rewound runs, whose usage describes context the conversation dropped. */
 export function keptProviderTurns(
   projection: Pick<ThreadStructure, "providerTurns" | "runs" | "attempts">,
@@ -141,6 +306,38 @@ function compactionSnapshot(
     cost: null,
     updatedAt,
   };
+}
+
+export function deriveThreadContextWindowSnapshot(
+  projection:
+    | Pick<
+        ThreadStructure,
+        | "thread"
+        | "providerTurns"
+        | "runs"
+        | "attempts"
+        | "providerThreads"
+        | "visibleTurnItems"
+        | "contextTransfers"
+      >
+    | null
+    | undefined,
+): ContextWindowSnapshot | null {
+  if (projection == null) return null;
+  const providerThread =
+    projection.providerThreads.find(
+      (thread) => thread.id === projection.thread.activeProviderThreadId,
+    ) ?? null;
+  const liveUsage = latestProviderTurnTokenUsage(
+    keptProviderTurns(projection),
+    projection,
+    providerThread,
+  );
+  return deriveLatestContextWindowSnapshot(
+    projection.visibleTurnItems.filter((row) => row.item.type === "compaction"),
+    liveUsage,
+    providerThread,
+  );
 }
 
 export function deriveLatestContextWindowSnapshot(

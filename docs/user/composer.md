@@ -179,7 +179,7 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 - `/compact` reduces context usage when supported by the provider.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
-- **Thread details** shows reported context usage for the current conversation. Hide it in **Settings → Appearance → Thread details**. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
+- **Thread details** shows remaining context, a fill split into input, cached, and output when those counts are reported, last-turn token counts, and a compact action when usage is high. The composer also shows remaining context when a provider has reported it. Hide the Thread details row in **Settings → Appearance → Thread details**. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 
 ## Goals
 
