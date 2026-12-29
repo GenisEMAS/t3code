@@ -12235,5 +12235,15 @@
   "b6a3887f9f88accc": ["不一致 · 已连接 ", ["count"], " / ", ["total"]],
   "48f84d1e9a268072": ["不一致 · 已登录 ", ["count"], " / ", ["total"]],
   "e093287cf174e3bb": "无权更改",
-  "2b2a670d42a82cb0": "已关闭"
+  "2b2a670d42a82cb0": "已关闭",
+  "baf3592de54bc33f": "Input",
+  "ed93d6dcbfa6c93e": "Cached",
+  "ae1058837317e7b1": "Output",
+  "fadaf9a1b9103b3c": "Reasoning",
+  "197b9350825945cc": [["count"], " tool calls"],
+  "e1e1855d69212bbc": [["used"], "%"],
+  "7216845e914058ae": [["remaining"], " left"],
+  "0e653671078508c5": [["usedTokens"], " used"],
+  "69e600c5e145bdad": "Last turn",
+  "82a3d25da244aa78": "Processed"
 }
