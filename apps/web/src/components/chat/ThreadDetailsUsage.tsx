@@ -8,6 +8,12 @@ import type {
 } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
+  contextWindowHasFillBreakdown,
+  type ContextWindowFillSegment,
+  type ContextWindowSnapshot,
+} from "@t3tools/client-runtime/state/context-window";
+import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
+import {
   type LimitPace,
   type LimitPoolMember,
   type LimitPoolWindow,
@@ -29,11 +35,10 @@ import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
-import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { providerClients } from "../settings/providerDriverMeta";
+import { contextFillSegmentClass } from "./ContextFillBar";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -511,12 +516,47 @@ function LimitRow({
   );
 }
 
+function StackedUsageFill({
+  fill,
+  segments,
+  tone,
+  muted,
+}: {
+  readonly fill: number;
+  readonly segments: ReadonlyArray<ContextWindowFillSegment>;
+  readonly tone: UsageTone;
+  readonly muted: boolean;
+}) {
+  const stackedFill = segments.reduce((sum, segment) => sum + segment.percent, 0);
+  return (
+    <span
+      className="absolute inset-y-0 left-0 flex overflow-hidden rounded-full"
+      style={{ width: `max(${fill}%, 6px)` }}
+    >
+      {segments.map((segment) => (
+        <span
+          key={segment.id}
+          data-context-fill-segment={segment.id}
+          className={cn(
+            "h-full forced-colors:bg-[Highlight]",
+            contextFillSegmentClass(segment.id, tone, muted),
+          )}
+          style={{
+            width: `${stackedFill > 0 ? (segment.percent / stackedFill) * 100 : 0}%`,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
+
 /** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
 export function UsageRow({
   label,
   fill,
   tone,
   tick = null,
+  segments,
   value,
   ariaValue = value,
   description = [],
@@ -530,6 +570,8 @@ export function UsageRow({
   readonly tone: UsageTone;
   /** A marker on the bar, from 0 to 100. */
   readonly tick?: number | null;
+  /** Optional stacked pieces of the fill. */
+  readonly segments?: ReadonlyArray<ContextWindowFillSegment>;
   readonly value: string;
   readonly ariaValue?: string;
   /** Tooltip details a screen reader reads after the value, as part of the row's name. */
@@ -567,20 +609,24 @@ export function UsageRow({
         {fill !== null ? (
           <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
             {fill > 0 ? (
-              <span
-                className={cn(
-                  "absolute inset-y-0 left-0 rounded-full",
-                  "forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : muted
-                        ? "bg-muted-foreground"
-                        : "bg-foreground/80",
-                )}
-                style={{ width: `max(${fill}%, 6px)` }}
-              />
+              segments !== undefined && contextWindowHasFillBreakdown(segments) ? (
+                <StackedUsageFill fill={fill} segments={segments} tone={tone} muted={muted} />
+              ) : (
+                <span
+                  className={cn(
+                    "absolute inset-y-0 left-0 rounded-full",
+                    "forced-colors:bg-[Highlight]",
+                    tone === "error"
+                      ? "bg-error"
+                      : tone === "warning"
+                        ? "bg-warning"
+                        : muted
+                          ? "bg-muted-foreground"
+                          : "bg-foreground/80",
+                  )}
+                  style={{ width: `max(${fill}%, 6px)` }}
+                />
+              )
             ) : null}
             {tick !== null ? (
               <span

@@ -13,8 +13,12 @@ import * as DateTime from "effect/DateTime";
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import { formatContextWindowTokens } from "./contextWindow";
 import {
+  contextWindowFillSegments,
+  contextWindowHasFillBreakdown,
+  contextWindowTurnBreakdown,
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
+  shouldOfferContextCompact,
   shouldOfferResumeCompaction,
 } from "@t3tools/client-runtime/state/context-window";
 
@@ -111,6 +115,38 @@ describe("live provider-turn usage (#8144)", () => {
     expect(formatContextWindowCompactionMessage(snapshot?.autoCompactThreshold)).toBe(
       "Compacts automatically at about 150,000 tokens.",
     );
+    expect(contextWindowTurnBreakdown(snapshot!)).toEqual({
+      inputTokens: 40_000,
+      cachedInputTokens: null,
+      outputTokens: 2_000,
+      reasoningOutputTokens: null,
+      hasBreakdown: true,
+    });
+    expect(shouldOfferContextCompact(snapshot?.usedPercentage ?? null)).toBe(false);
+    expect(shouldOfferContextCompact(80)).toBe(true);
+    expect(contextWindowFillSegments(snapshot!)).toEqual([
+      { id: "input", tokens: 40_000, percent: 20 },
+      { id: "output", tokens: 2_000, percent: 1 },
+    ]);
+    expect(contextWindowHasFillBreakdown(contextWindowFillSegments(snapshot!))).toBe(true);
+  });
+
+  it("splits cached input out of the used fill", () => {
+    const usage = decodeTokenUsage({
+      usedTokens: 121_379,
+      maxTokens: 475_000,
+      inputTokens: 121_314,
+      cachedInputTokens: 120_704,
+      outputTokens: 65,
+      reasoningOutputTokens: 11,
+      updatedAt: "2026-08-27T00:00:00.000Z",
+    });
+    const snapshot = deriveLatestContextWindowSnapshot([], usage);
+    expect(contextWindowFillSegments(snapshot!)).toEqual([
+      { id: "uncachedInput", tokens: 610, percent: (610 / 475_000) * 100 },
+      { id: "cachedInput", tokens: 120_704, percent: (120_704 / 475_000) * 100 },
+      { id: "output", tokens: 65, percent: (65 / 475_000) * 100 },
+    ]);
   });
 });
 
