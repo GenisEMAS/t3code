@@ -3163,8 +3163,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
+    // FPM's bundled Ruby needs libcrypt.so.1, which Fedora does not ship.
+    const hostOnly = yield* Config.Boolean("T3CODE_DESKTOP_LINUX_HOST_ONLY").pipe(
+      Config.withDefault(false),
+    );
     buildConfig.linux = {
-      target: target === "AppImage" ? [target, "deb"] : [target],
+      target: target === "AppImage" && !hostOnly ? [target, "deb"] : [target],
       executableName: "t3code",
       icon: "icons",
       category: "Development",

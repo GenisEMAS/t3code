@@ -22,7 +22,9 @@ interface AfterPackContext {
 export default async function afterPack(context: AfterPackContext): Promise<void> {
   await prepareServerCompileCache(context);
   await removeSharedWriteAccess(context.appOutDir);
-  const { minimum } = await scanGlibcNeeds(context.appOutDir);
+  const { minimum } = await scanGlibcNeeds(context.appOutDir, {
+    hostOnly: process.env.T3CODE_DESKTOP_LINUX_HOST_ONLY === "1",
+  });
   for (const target of context.targets) {
     if (target.name !== "deb") continue;
     if (!target.options || !Array.isArray(target.options.depends)) {

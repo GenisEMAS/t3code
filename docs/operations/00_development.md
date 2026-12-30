@@ -97,6 +97,8 @@ vp run dist:desktop:win
 
 Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-stage`.
 
+On distros newer than the release builders, such as Fedora, run `vp run dist:desktop:linux:local`. It builds only the AppImage, with no `.deb` or glibc ceiling, so run the result on the machine that built it.
+
 ### Linux AppImage prerequisites
 
 Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
